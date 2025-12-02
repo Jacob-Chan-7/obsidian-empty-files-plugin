@@ -1,134 +1,208 @@
-import { App, Editor, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
-
-// Remember to rename these classes and interfaces!
-
-interface MyPluginSettings {
-	mySetting: string;
-}
-
-const DEFAULT_SETTINGS: MyPluginSettings = {
-	mySetting: 'default'
-}
+import { App, Modal, Notice, Plugin, TFile, MarkdownView } from 'obsidian';
 
 export default class MyPlugin extends Plugin {
-	settings: MyPluginSettings;
-
 	async onload() {
-		await this.loadSettings();
-
 		// This creates an icon in the left ribbon.
-		const ribbonIconEl = this.addRibbonIcon('dice', 'Sample Plugin', (_evt: MouseEvent) => {
+		const ribbonIconEl = this.addRibbonIcon('file-scan', 'Empty Files Plugin', (_evt: MouseEvent) => {
 			// Called when the user clicks the icon.
-			new Notice('This is a notice!');
+			void this.showEmptyFiles();
 		});
 		// Perform additional things with the ribbon
 		ribbonIconEl.addClass('my-plugin-ribbon-class');
-
-		// This adds a status bar item to the bottom of the app. Does not work on mobile apps.
-		const statusBarItemEl = this.addStatusBarItem();
-		statusBarItemEl.setText('Status Bar Text');
-
-		// This adds a simple command that can be triggered anywhere
-		this.addCommand({
-			id: 'open-sample-modal-simple',
-			name: 'Open sample modal (simple)',
-			callback: () => {
-				new SampleModal(this.app).open();
-			}
-		});
-		// This adds an editor command that can perform some operation on the current editor instance
-		this.addCommand({
-			id: 'sample-editor-command',
-			name: 'Sample editor command',
-			editorCallback: (editor: Editor, _view: MarkdownView) => {
-				console.log(editor.getSelection());
-				editor.replaceSelection('Sample Editor Command');
-			}
-		});
-		// This adds a complex command that can check whether the current state of the app allows execution of the command
-		this.addCommand({
-			id: 'open-sample-modal-complex',
-			name: 'Open sample modal (complex)',
-			checkCallback: (checking: boolean) => {
-				// Conditions to check
-				const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
-				if (markdownView) {
-					// If checking is true, we're simply "checking" if the command can be run.
-					// If checking is false, then we want to actually perform the operation.
-					if (!checking) {
-						new SampleModal(this.app).open();
-					}
-
-					// This command will only show up in Command Palette when the check function returns true
-					return true;
-				}
-			}
-		});
-
-		// This adds a settings tab so the user can configure various aspects of the plugin
-		this.addSettingTab(new SampleSettingTab(this.app, this));
-
-		// If the plugin hooks up any global DOM events (on parts of the app that doesn't belong to this plugin)
-		// Using this function will automatically remove the event listener when this plugin is disabled.
-		this.registerDomEvent(document, 'click', (evt: MouseEvent) => {
-			console.log('click', evt);
-		});
-
-		// When registering intervals, this function will automatically clear the interval when the plugin is disabled.
-		this.registerInterval(window.setInterval(() => console.log('setInterval'), 5 * 60 * 1000));
 	}
 
 	onunload() {
 
 	}
 
-	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+	/**
+	 * 判断文件是否“逻辑上为空”：
+	 * - 完全空 / 只有空白字符
+	 * - 或者只有 YAML front matter（--- 开始，--- 结束），没有正文
+	 */
+	private isEffectivelyEmpty(content: string): boolean {
+		const trimmed = content.trim();
+		if (trimmed.length === 0) return true;
+
+		// 只包含 front matter 的情况：
+		// ---
+		// title: xxx
+		// ---
+		// [可能还有空行/空白]
+		if (trimmed.startsWith('---')) {
+			// 找到 front matter 结束标记所在行
+			const endIndex = trimmed.indexOf('\n---', 3);
+			if (endIndex !== -1) {
+				const afterFrontMatter = trimmed.slice(endIndex + '\n---'.length);
+				if (afterFrontMatter.trim().length === 0) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
-	async saveSettings() {
-		await this.saveData(this.settings);
+	// 扫描所有 markdown 文件，找出“逻辑上为空”的文件，并在弹窗中列出。
+	private async showEmptyFiles() {
+		const markdownFiles = this.app.vault.getMarkdownFiles();
+
+		const emptyFiles: TFile[] = [];
+		for (const file of markdownFiles) {
+			const content = await this.app.vault.read(file);
+			if (this.isEffectivelyEmpty(content)) {
+				emptyFiles.push(file);
+			}
+		}
+
+		const emptyReferences: EmptyReferenceInfo[] = [];
+		const { metadataCache } = this.app;
+
+		for (const file of markdownFiles) {
+			const cache = metadataCache.getFileCache(file);
+			if (!cache) continue;
+
+			const links = cache.links ?? [];
+			const embeds = cache.embeds ?? [];
+			const allLinks = [...links, ...embeds];
+
+			for (const l of allLinks) {
+				const target = metadataCache.getFirstLinkpathDest(l.link, file.path);
+				if (!target) {
+					emptyReferences.push({
+						from: file,
+						linkText: l.link,
+						line: l.position?.start.line ?? 0,
+					});
+				}
+			}
+		}
+
+		if (emptyFiles.length === 0 && emptyReferences.length === 0) {
+			new Notice('No empty files or empty references found.');
+			return;
+		}
+
+		new EmptyFilesModal(this.app, emptyFiles, emptyReferences).open();
 	}
 }
 
-class SampleModal extends Modal {
-	constructor(app: App) {
+interface EmptyReferenceInfo {
+	from: TFile;
+	linkText: string;
+	line: number;
+}
+
+class EmptyFilesModal extends Modal {
+	private files: TFile[];
+	private emptyReferences: EmptyReferenceInfo[];
+
+	constructor(app: App, files: TFile[], emptyReferences: EmptyReferenceInfo[]) {
 		super(app);
+		this.files = files;
+		this.emptyReferences = emptyReferences;
 	}
 
 	onOpen() {
-		const {contentEl} = this;
-		contentEl.setText('Woah!');
+		const { contentEl } = this;
+		contentEl.empty();
+
+		contentEl.createEl('h2', { text: 'Empty files' });
+
+		const listEl = contentEl.createEl('ul');
+		for (const file of this.files) {
+			const itemEl = listEl.createEl('li');
+			const linkEl = itemEl.createEl('a', {
+				text: file.path,
+				href: '#',
+			});
+
+			linkEl.onclick = async (evt) => {
+				evt.preventDefault();
+				const { workspace } = this.app;
+
+				// Try to reuse an existing leaf that already has this file open
+				let leaf = workspace.getLeavesOfType('markdown').find((l) => {
+					const view = l.view as MarkdownView;
+					return view.file?.path === file.path;
+				});
+
+				// If not found, open in a new leaf
+				if (!leaf) {
+					leaf = workspace.getLeaf(true);
+					await leaf.openFile(file);
+				} else {
+					workspace.setActiveLeaf(leaf);
+				}
+
+				this.close();
+			};
+		}
+
+		contentEl.createEl('h2', { text: 'Empty references' });
+
+		if (this.emptyReferences.length === 0) {
+			contentEl.createEl('p', { text: 'No empty references found.' });
+		} else {
+			const refListEl = contentEl.createEl('ul');
+			for (const ref of this.emptyReferences) {
+				const itemEl = refListEl.createEl('li');
+
+				// 来源文件链接：点击后打开文件并定位到引用所在行
+				const fromLinkEl = itemEl.createEl('a', {
+					text: ref.from.path,
+					href: '#',
+				});
+
+				fromLinkEl.onclick = async (evt) => {
+					evt.preventDefault();
+					const { workspace } = this.app;
+
+					// 优先查找是否已经有面板打开了该文件
+					let leaf = workspace.getLeavesOfType('markdown').find((l) => {
+						const view = l.view as MarkdownView;
+						return view.file?.path === ref.from.path;
+					});
+
+					// 如果没有，则新建一个 leaf
+					if (!leaf) {
+						leaf = workspace.getLeaf(true);
+						await leaf.openFile(ref.from);
+					} else {
+						workspace.setActiveLeaf(leaf);
+					}
+
+					const view = leaf.view as MarkdownView | undefined;
+					if (view) {
+						const line = ref.line ?? 0;
+						view.editor.setCursor({ line, ch: 0 });
+						view.editor.scrollIntoView(
+							{ from: { line, ch: 0 }, to: { line: line + 1, ch: 0 } },
+							true
+						);
+					}
+					this.close();
+				};
+
+				itemEl.appendText(' -> ');
+
+				// 可点击的空引用链接：点击后创建/打开目标文件
+				const linkEl = itemEl.createEl('a', {
+					text: ref.linkText,
+					href: '#',
+				});
+
+				linkEl.onclick = (evt) => {
+					evt.preventDefault();
+					this.app.workspace.openLinkText(ref.linkText, ref.from.path, true);
+					this.close();
+				};
+			}
+		}
 	}
 
 	onClose() {
-		const {contentEl} = this;
+		const { contentEl } = this;
 		contentEl.empty();
-	}
-}
-
-class SampleSettingTab extends PluginSettingTab {
-	plugin: MyPlugin;
-
-	constructor(app: App, plugin: MyPlugin) {
-		super(app, plugin);
-		this.plugin = plugin;
-	}
-
-	display(): void {
-		const {containerEl} = this;
-
-		containerEl.empty();
-
-		new Setting(containerEl)
-			.setName('Setting #1')
-			.setDesc('It\'s a secret')
-			.addText(text => text
-				.setPlaceholder('Enter your secret')
-				.setValue(this.plugin.settings.mySetting)
-				.onChange(async (value) => {
-					this.plugin.settings.mySetting = value;
-					await this.plugin.saveSettings();
-				}));
 	}
 }

@@ -1,94 +1,135 @@
-# Obsidian Sample Plugin
+## Empty Files Plugin for Obsidian
 
-This is a sample plugin for Obsidian (https://obsidian.md).
+**Empty Files Plugin** helps you clean up your vault by:
 
-This project uses TypeScript to provide type checking and documentation.
-The repo depends on the latest plugin API (obsidian.d.ts) in TypeScript Definition format, which contains TSDoc comments describing what it does.
+- **Listing empty notes** (including notes that only contain YAML front matter and no body).
+- **Finding empty references** – `[[wikilink]]` / `![[embed]]` links that point to non‑existent files.
+- Letting you **open, locate, or create** these files directly from a convenient modal dialog.
 
-This sample plugin demonstrates some of the basic functionality the plugin API can do.
-- Adds a ribbon icon, which shows a Notice when clicked.
-- Adds a command "Open Sample Modal" which opens a Modal.
-- Adds a plugin setting tab to the settings page.
-- Registers a global click event and output 'click' to the console.
-- Registers a global interval which logs 'setInterval' to the console.
+The plugin is written in TypeScript and bundled with esbuild into `main.js` for use in Obsidian.
 
-## First time developing plugins?
+---
 
-Quick starting guide for new plugin devs:
+## Features
 
-- Check if [someone already developed a plugin for what you want](https://obsidian.md/plugins)! There might be an existing plugin similar enough that you can partner up with.
-- Make a copy of this repo as a template with the "Use this template" button (login to GitHub if you don't see it).
-- Clone your repo to a local development folder. For convenience, you can place this folder in your `.obsidian/plugins/your-plugin-name` folder.
-- Install NodeJS, then run `npm i` in the command line under your repo folder.
-- Run `npm run dev` to compile your plugin from `main.ts` to `main.js`.
-- Make changes to `main.ts` (or create new `.ts` files). Those changes should be automatically compiled into `main.js`.
-- Reload Obsidian to load the new version of your plugin.
-- Enable plugin in settings window.
-- For updates to the Obsidian API run `npm update` in the command line under your repo folder.
+- **Ribbon icon**
+  - Adds a left‑sidebar ribbon icon named **“Empty Files Plugin”**.
+  - Click the icon to scan your vault and open the result modal.
 
-## Releasing new releases
+- **Empty files list**
+  - Scans all Markdown files in the current vault.
+  - A file is treated as “empty” if:
+    - It is completely empty or contains only whitespace, **or**
+    - It contains only YAML front matter (`---` … `---`) and no body content.
+  - Shows an **“Empty files”** section listing all such notes.
+  - Each file name is a link:
+    - If a pane is already showing that file, the plugin reuses that pane.
+    - Otherwise, it opens the file in a new pane.
 
-- Update your `manifest.json` with your new version number, such as `1.0.1`, and the minimum Obsidian version required for your latest release.
-- Update your `versions.json` file with `"new-plugin-version": "minimum-obsidian-version"` so older versions of Obsidian can download an older version of your plugin that's compatible.
-- Create new GitHub release using your new version number as the "Tag version". Use the exact version number, don't include a prefix `v`. See here for an example: https://github.com/obsidianmd/obsidian-sample-plugin/releases
-- Upload the files `manifest.json`, `main.js`, `styles.css` as binary attachments. Note: The manifest.json file must be in two places, first the root path of your repository and also in the release.
-- Publish the release.
+- **Empty references list**
+  - Uses Obsidian’s metadata cache to scan all Markdown files for:
+    - `[[wikilink]]` links.
+    - `![[embed]]` links.
+  - If a link target does not exist in the vault, it is listed under **“Empty references”**.
+  - Each row looks like:  
+    `source-file.md -> target-link`
+  - Interactions:
+    - **Source file link**: opens the source note and scrolls to the exact line where the link appears (reusing an existing pane if that file is already open).
+    - **Target link**: creates (if necessary) and opens the missing note at the appropriate location, using Obsidian’s normal `openLinkText` behavior.
 
-> You can simplify the version bump process by running `npm version patch`, `npm version minor` or `npm version major` after updating `minAppVersion` manually in `manifest.json`.
-> The command will bump version in `manifest.json` and `package.json`, and add the entry for the new version to `versions.json`
+---
 
-## Adding your plugin to the community plugin list
+## Installation
 
-- Check the [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines).
-- Publish an initial version.
-- Make sure you have a `README.md` file in the root of your repo.
-- Make a pull request at https://github.com/obsidianmd/obsidian-releases to add your plugin.
+### From source (development / manual install)
 
-## How to use
+1. Clone this repository.
+2. Make sure you have **Node.js 18+** installed (`node --version`).
+3. Install dependencies:
 
-- Clone this repo.
-- Make sure your NodeJS is at least v16 (`node --version`).
-- `npm i` or `yarn` to install dependencies.
-- `npm run dev` to start compilation in watch mode.
+   ```bash
+   npm install
+   ```
 
-## Manually installing the plugin
+4. Build the plugin:
 
-- Copy over `main.js`, `styles.css`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/your-plugin-id/`.
+   ```bash
+   # Development build with watch
+   npm run dev
 
-## Improve code quality with eslint (optional)
-- [ESLint](https://eslint.org/) is a tool that analyzes your code to quickly find problems. You can run ESLint against your plugin to find common bugs and ways to improve your code. 
-- To use eslint with this project, make sure to install eslint from terminal:
-  - `npm install -g eslint`
-- To use eslint to analyze this project use this command:
-  - `eslint main.ts`
-  - eslint will then create a report with suggestions for code improvement by file and line number.
-- If your source code is in a folder, such as `src`, you can use eslint with this command to analyze all files in that folder:
-  - `eslint ./src/`
+   # or production build
+   npm run build
+   ```
 
-## Funding URL
+5. Copy the release files into your vault:
+   - `main.js`
+   - `manifest.json`
+   - `styles.css` (if present)
 
-You can include funding URLs where people who use your plugin can financially support it.
+   Place them in:
 
-The simple way is to set the `fundingUrl` field to your link in your `manifest.json` file:
+   ```text
+   <Your Vault>/.obsidian/plugins/obsidian-empty-files-plugin/
+   ```
 
-```json
-{
-    "fundingUrl": "https://buymeacoffee.com"
-}
+6. In Obsidian, go to **Settings → Community plugins**, enable **Community plugins** if needed, then enable **Empty Files Plugin**.
+
+---
+
+## Usage
+
+1. Open Obsidian with this plugin enabled.
+2. Click the **“Empty Files Plugin”** icon in the left ribbon.
+3. A modal will appear with two sections:
+   - **Empty files**
+     - Click a file name to open it. If it’s already open in some pane, that pane is focused instead of opening a new one.
+   - **Empty references**
+     - Click the **source file** to open the note and jump to the line of the missing link.
+     - Click the **target link** to create and open the missing note.
+4. Close the modal when you’re done cleaning up.
+
+If there are no empty files and no empty references, a notice will appear:  
+`No empty files or empty references found.`
+
+---
+
+## Development
+
+- Entry file: `main.ts`
+- Build output: `main.js` (bundled with esbuild)
+- Package manager: **npm**
+
+Useful scripts:
+
+- **`npm run dev`** – development build with watch (rebuilds on file changes).
+- **`npm run build`** – one‑off production build.
+
+You can use ESLint to check code quality (optional):
+
+```bash
+npm install -g eslint
+eslint main.ts
 ```
 
-If you have multiple URLs, you can also do:
+---
 
-```json
-{
-    "fundingUrl": {
-        "Buy Me a Coffee": "https://buymeacoffee.com",
-        "GitHub Sponsor": "https://github.com/sponsors",
-        "Patreon": "https://www.patreon.com/"
-    }
-}
-```
+## Releasing
 
-## API Documentation
+To publish a new version of the plugin:
 
-See https://github.com/obsidianmd/obsidian-api
+1. Bump the version in `manifest.json` (and `package.json` / `versions.json` if you use them).
+2. Run a production build:
+
+   ```bash
+   npm run build
+   ```
+
+3. Create a GitHub release with the new version number as the tag (e.g. `1.0.0`, without a leading `v`).
+4. Attach the following files to the release:
+   - `manifest.json`
+   - `main.js`
+   - `styles.css` (if present)
+
+If you plan to submit the plugin to the official Obsidian community plugin list, follow the official guidelines in the Obsidian documentation.
+
+ 
